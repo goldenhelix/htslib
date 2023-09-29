@@ -3914,6 +3914,11 @@ int hts_itr_next(BGZF *fp, hts_itr_t *iter, void *r, void *data)
             }
             ++iter->i;
         }
+        // GFR for Case 20752: We "stash" the curr_off before readrec so we have the a seekable virtual file index for this record
+        // Note that nocoor_off is only used to query and seek to "NOCOOR" segemnts (non-genomic segments) of BAM files.
+        // Setting it here _should_ not interfere with it's use to store and seek to unaligned reads
+        // If it does, then set up a new variable in inter to store this cur_record_off
+        iter->nocoor_off = iter->curr_off;
         if ((ret = iter->readrec(fp, data, r, &tid, &beg, &end)) >= 0) {
             iter->curr_off = bgzf_tell(fp);
             if (tid != iter->tid || beg >= iter->end) { // no need to proceed
