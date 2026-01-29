@@ -2172,6 +2172,13 @@ int bgzf_check_EOF(BGZF *fp) {
 static inline int64_t bgzf_seek_common(BGZF* fp,
                                        int64_t block_address, int block_offset)
 {
+    if(block_address == fp->block_address && fp->block_length > 0){
+        // Uncompressed block is already in memory, just move the offset 
+        // it is the same data!!
+        fp->block_offset = block_offset;
+        return 0;
+    } 
+
     if (fp->mt) {
         // The reader runs asynchronous and does loops of:
         //    Read block

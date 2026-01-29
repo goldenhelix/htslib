@@ -415,6 +415,9 @@ typedef struct hts_opt {
  * Exported functions *
  **********************/
 
+HTSLIB_EXPORT
+uint64_t hts_idx_get_tid_end_offset(const hts_idx_t *idx, int tid);
+
 /*
  * Parses arg and appends it to the option list.
  *

@@ -86,6 +86,8 @@ const int hts_log_buffer_size = 256;
 
 static pthread_key_t threadlocal_log_key;
 static pthread_once_t threadlocal_log_init_done = PTHREAD_ONCE_INIT;
+
+const char *hts_version(void)
 {
     return HTS_VERSION_TEXT;
 }
@@ -2265,6 +2267,22 @@ struct hts_idx_t {
     } z; // keep internal states
     BGZF *otf_fp;  // Index on-the-fly output file
 };
+
+uint64_t hts_idx_get_tid_end_offset(const hts_idx_t *idx, int tid) {
+    if (!idx || tid >= idx->n || tid < 0 || !idx->bidx || !idx->bidx[tid])
+        return 0;
+
+    khash_t(bin) *h = (khash_t(bin)*)idx->bidx[tid];
+    khint_t k = kh_get(bin, h, META_BIN(idx));
+    if (k == kh_end(h))
+        return 0;
+
+    bins_t *meta = &kh_val(h, k);
+    if (meta->n < 1)
+        return 0;
+
+    return meta->list[0].v;  // End offset
+}
 
 static char * idx_format_name(int fmt) {
     switch (fmt) {
