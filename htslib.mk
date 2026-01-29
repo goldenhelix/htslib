@@ -97,7 +97,6 @@ HTSLIB_ALL = \
 	$(HTSSRCDIR)/hfile_gcs.c \
 	$(HTSSRCDIR)/hfile_libcurl.c \
 	$(HTSSRCDIR)/hfile_s3.c \
-	$(HTSSRCDIR)/hfile_s3_write.c \
 	$(HTSSRCDIR)/hts.c \
 	$(HTSSRCDIR)/hts_expr.c \
 	$(HTSSRCDIR)/hts_internal.h \
@@ -175,6 +174,9 @@ $(HTSDIR)/htsfile: $(HTSSRCDIR)/htsfile.c $(HTSLIB_PUBLIC_HEADERS) $(HTSDIR)/lib
 
 $(HTSDIR)/tabix: $(HTSSRCDIR)/tabix.c $(HTSLIB_PUBLIC_HEADERS) $(HTSDIR)/libhts.a
 	+cd $(HTSDIR) && $(MAKE) tabix
+
+$(HTSDIR)/annot-tsv: $(HTSSRCDIR)/annot-tsv.c $(HTSLIB_PUBLIC_HEADERS) $(HTSDIR)/libhts.a
+	+cd $(HTSDIR) && $(MAKE) annot-tsv
 
 $(HTSDIR)/htslib_static.mk: $(HTSDIR)/htslib.pc.tmp
 	+cd $(HTSDIR) && $(MAKE) htslib_static.mk

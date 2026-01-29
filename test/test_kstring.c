@@ -1,6 +1,6 @@
 /*  test_kstring.c -- kstring unit tests
 
-    Copyright (C) 2018, 2020 Genome Research Ltd.
+    Copyright (C) 2018, 2020, 2024-2025 Genome Research Ltd.
 
     Author: Rob Davies <rmd@sanger.ac.uk>
 
@@ -261,6 +261,84 @@ static int test_kputw(int64_t start, int64_t end) {
     return 0;
 }
 
+static int test_kputll_from_to(kstring_t *str, long long s, long long e) {
+    long long i = s;
+
+    for (;;) {
+        str->l = 0;
+        memset(str->s, 0xff, str->m);
+        if (kputll(i, str) < 0 || !str->s) {
+            perror("kputll");
+            return -1;
+        }
+        if (str->l >= str->m || str->s[str->l] != '\0') {
+            fprintf(stderr, "No NUL termination on string from kputll\n");
+            return -1;
+        }
+        if (i != strtoll(str->s, NULL, 10)) {
+            fprintf(stderr,
+                    "kputll wrote the wrong value, expected %lld, got %s\n",
+                    i, str->s);
+            return -1;
+        }
+        if (i >= e) break;
+        i++;
+    }
+    return 0;
+}
+
+static int test_kputll(long long start, long long end) {
+    kstring_t str = { 0, 0, NULL };
+    unsigned long long val;
+
+    str.s = malloc(2);
+    if (!str.s) {
+        perror("malloc");
+        return -1;
+    }
+    str.m = 2;
+
+    for (val = 1; val < INT64_MAX-5; val *= 10) {
+        if (test_kputll_from_to(&str, val >= 5 ? val - 5 : val, val) < 0) {
+            free(ks_release(&str));
+            return -1;
+        }
+    }
+
+    for (val = 1; val < INT64_MAX-5; val *= 10) {
+        long long valm = -val;
+        if (test_kputll_from_to(&str, valm >= 5 ? valm - 5 : valm, valm) < 0) {
+            free(ks_release(&str));
+            return -1;
+        }
+    }
+
+    if (test_kputll_from_to(&str, INT64_MAX - 5, INT64_MAX) < 0) {
+        free(ks_release(&str));
+        return -1;
+    }
+
+    if (test_kputll_from_to(&str, INT64_MIN, INT64_MIN + 5) < 0) {
+        free(ks_release(&str));
+        return -1;
+    }
+
+    str.m = 1; // Force a resize
+    int64_t start2 = (int64_t)start; // no larger on our platforms
+    int64_t end2   = (int64_t)end;
+    clamp(&start2, INT64_MIN, INT64_MAX);
+    clamp(&end2,   INT64_MIN, INT64_MAX);
+
+    if (test_kputll_from_to(&str, start, end) < 0) {
+        free(ks_release(&str));
+        return -1;
+    }
+
+    free(ks_release(&str));
+
+    return 0;
+}
+
 // callback used by test_kgetline
 static char *mock_fgets(char *str, int num, void *p) {
     int *mock_state = (int*)p;
@@ -290,7 +368,7 @@ static char *mock_fgets(char *str, int num, void *p) {
     return str;
 }
 
-static int test_kgetline() {
+static int test_kgetline(void) {
     kstring_t s = KS_INITIALIZE;
     int mock_state = 0;
 
@@ -346,7 +424,7 @@ static ssize_t mock_fgets2(char *str, size_t num, void *p) {
     return strlen(str);
 }
 
-static int test_kgetline2() {
+static int test_kgetline2(void) {
     kstring_t s = KS_INITIALIZE;
     int mock_state = 0;
 
@@ -371,6 +449,134 @@ static int test_kgetline2() {
 
     ks_free(&s);
     return EXIT_SUCCESS;
+}
+
+static int test_kinsertchar(void) {
+    kstring_t t = KS_INITIALIZE, res = KS_INITIALIZE;
+    int i = 0;
+    struct data {
+        int pos;
+        const char *val;
+    };
+
+    struct data tdata[] = { { -1, ""}, {0, "X0123"}, {1, "0X123"}, {2, "01X23"},
+     {3, "012X3"}, {4, "0123X"}, {5, ""} };
+
+    for (i = -1; i < 6; ++i) {
+        kstring_t s = KS_INITIALIZE;
+        kputs("0123", &s);
+        if (kinsert_char('X', i, &s) < 0) {
+            if ( i < 0 || i > 4) { ks_free(&s); continue; }  //expected failures
+            fprintf(stderr, "kinsert_char failed\n");
+            ks_free(&s);
+            return -1;
+        }
+        if (s.s[s.l] != '\0') {
+            fprintf(stderr, "No NUL termination on string from kinsert_char\n");
+            ks_free(&s);
+            return -1;
+        }
+        if (memcmp(s.s, tdata[i + 1].val, s.l + 1)) {
+            fprintf(stderr, "kinsert_char comparison failed\n");
+            ks_free(&s);
+            return -1;
+        }
+        ks_free(&s);
+    }
+    //realloc checks
+    for (i = 0; i < 7; ++i) {
+        kputc('A' + i, &res);
+        if (kinsert_char('A' + i, t.l, &t) < 0) {
+            fprintf(stderr, "kinsert_char failed in realloc\n");
+            ks_free(&res); ks_free(&t);
+            return -1;
+        }
+        if (t.s[t.l] != '\0') {
+            fprintf(stderr, "No NUL termination on string from kinsert_char in realloc\n");
+            ks_free(&res); ks_free(&t);
+            return -1;
+        }
+        if (memcmp(t.s, res.s, res.l+1)) {
+            fprintf(stderr, "kinsert_char realloc comparison failed in realloc\n");
+            ks_free(&res); ks_free(&t);
+            return -1;
+        }
+    }
+    ks_free(&t);
+    ks_free(&res);
+    return 0;
+}
+
+static int test_kinsertstr(void) {
+    kstring_t t = KS_INITIALIZE, res = KS_INITIALIZE;
+    int i = 0;
+    struct data {
+        int pos;
+        const char *val;
+    };
+
+    struct data tdata[] = { { -1, ""}, {0, "XYZ0123"}, {1, "0XYZ123"},
+     {2, "01XYZ23"}, {3, "012XYZ3"}, {4, "0123XYZ"}, {5, ""} };
+
+    for (i = -1; i < 6; ++i) {
+        kstring_t s = KS_INITIALIZE;
+        kputs("0123", &s);
+        if (kinsert_str("XYZ", i, &s) < 0) {
+            if ( i < 0 || i > 4) { ks_free(&s); continue; }  //expected failures
+            fprintf(stderr, "kinsert_str failed\n");
+            return -1;
+        }
+        if (s.s[s.l] != '\0') {
+            fprintf(stderr, "No NUL termination on string from kinsert_str\n");
+            return -1;
+        }
+        if (memcmp(s.s, tdata[i + 1].val, s.l + 1)) {
+            fprintf(stderr, "kinsert_str comparison failed\n");
+            return -1;
+        }
+        ks_free(&s);
+    }
+    //realloc checks
+    for (i = 0; i < 15; ++i) {
+        kstring_t val = KS_INITIALIZE;
+        ksprintf(&val, "%c", 'A' + i);
+        kputs(val.s, &res);
+        if (kinsert_str(val.s, t.l, &t) < 0) {
+            ks_free(&val);
+            fprintf(stderr, "kinsert_str failed in realloc\n");
+            return -1;
+        }
+        if (t.s[t.l] != '\0') {
+            ks_free(&val); ks_free(&res);
+            fprintf(stderr, "No NUL termination on string from kinsert_str in realloc\n");
+            return -1;
+        }
+        if (memcmp(t.s, res.s, res.l+1)) {
+            ks_free(&val); ks_free(&res);
+            fprintf(stderr, "kinsert_str realloc comparison failed in realloc\n");
+            return -1;
+        }
+        ks_free(&val);
+    }
+    //empty strings
+    ks_free(&t);
+    if (kinsert_str("", 1, &t)) { //expected
+        if (kinsert_str("", 0, &t) || t.l != 0) {
+            fprintf(stderr, "kinsert_str empty insertion failed\n");
+            return -1;
+        }
+    } else {
+        fprintf(stderr, "kinsert_str empty ins to invalid pos succeeded\n");
+        return -1;
+    }
+    i = res.l;
+    if (kinsert_str("", 1, &res) || i != res.l) {
+        fprintf(stderr, "kinsert_str empty ins to valid pos failed\n");
+        ks_free(&res);
+        return -1;
+    }
+    ks_free(&res);
+    return 0;
 }
 
 int main(int argc, char **argv) {
@@ -413,11 +619,20 @@ int main(int argc, char **argv) {
     if (!test || strcmp(test, "kputw") == 0)
         if (test_kputw(start, end) != 0) res = EXIT_FAILURE;
 
+    if (!test || strcmp(test, "kputll") == 0)
+        if (test_kputll(start, end) != 0) res = EXIT_FAILURE;
+
     if (!test || strcmp(test, "kgetline") == 0)
         if (test_kgetline() != 0) res = EXIT_FAILURE;
 
     if (!test || strcmp(test, "kgetline2") == 0)
         if (test_kgetline2() != 0) res = EXIT_FAILURE;
+
+    if (!test || strcmp(test, "kinsertchar") == 0)
+        if (test_kinsertchar() != 0) res = EXIT_FAILURE;
+
+    if (!test || strcmp(test, "kinsertstr") == 0)
+        if (test_kinsertstr() != 0) res = EXIT_FAILURE;
 
     return res;
 }
